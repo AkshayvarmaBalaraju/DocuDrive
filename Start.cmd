@@ -1,13 +1,9 @@
 @echo off
 cd /d "%~dp0"
-if not exist .venv\Scripts\python.exe python -m venv .venv
-if not exist .venv\ready (
- .venv\Scripts\python.exe -m pip install -r requirements.txt
- if errorlevel 1 goto problem
- echo ready>.venv\ready
-)
-.venv\Scripts\python.exe launch.py
-if not errorlevel 1 exit /b
-:problem
-echo Setup or startup failed. Check Python and your internet connection.
+if not exist node_modules\express\package.json call npm.cmd ci
+if errorlevel 1 goto failed
+if not exist public\app.js call npm.cmd run build
+if errorlevel 1 goto failed
+call npm.cmd start
+:failed
 pause

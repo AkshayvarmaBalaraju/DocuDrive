@@ -214,8 +214,10 @@ function App() {
         else
           tell(
             result.count
-              ? "PDF uploaded � Pending admin verification"
-              : action === "upload" ? "PDF uploaded" : "No new dates found",
+              ? "PDF uploaded · Pending admin verification"
+              : action === "upload"
+                ? "PDF uploaded"
+                : "No new dates found",
           );
       } else if (!["login", "register"].includes(action)) tell("Changes saved");
     } catch (e) {
@@ -857,7 +859,8 @@ function App() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!file) return tell("Choose a PDF first");
-                  if(file.size>100000000) return tell("Choose a PDF up to 100 MB");
+                  if (file.size > 100000000)
+                    return tell("Choose a PDF up to 100 MB");
                   let p = new FormData(e.currentTarget);
                   p.set("file", file);
                   send("upload", p);
@@ -915,8 +918,8 @@ function App() {
                   {d.name} ↗
                 </a>
                 <p>
-                  Check the dates against your branch and deselect any that do not apply before adding them to the
-                  calendar.
+                  Check the dates against your branch and deselect any that do
+                  not apply before adding them to the calendar.
                 </p>
                 {review.map((e, i) => (
                   <fieldset key={i} className="event">
@@ -979,7 +982,15 @@ function App() {
                     </button>
                   )}
                 </div>
-                {editable && !d.pending.length && <button className="primary" disabled={busy} onClick={()=>send("documents/rescan",{id:d.id})}>Scan dates</button>}
+                {editable && !d.pending.length && (
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() => send("documents/rescan", { id: d.id })}
+                  >
+                    Scan dates
+                  </button>
+                )}
                 {d.pending.length > 0 && (
                   <button onClick={() => verify(d)}>Review events</button>
                 )}
