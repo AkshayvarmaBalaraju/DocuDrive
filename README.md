@@ -10,6 +10,12 @@ DocuDrive turns college circulars and scanned timetables into calendar events. S
 
 The compiled React frontend, fonts and English OCR model are included. After setup, the app runs offline on the same computer. For a classroom demo, use a second browser profile to join a workspace with its invite code.
 
+## Plan a study day
+
+The Overview puts the focus timer beside your private task list, with the calendar and schedule below. Select a date to plan tasks or review a previous day. You can copy unfinished tasks to today without changing the original day's progress.
+
+Choose 15, 25 or 45 minutes, or enter a custom duration from 10 to 180 whole minutes. Pause, resume or reset a session, then choose a five-minute break. Only completed focus sessions count toward the daily total. Tasks are saved in SQLite. Timer state and focus minutes stay in the current browser for each account.
+
 ## From PDF to calendar
 
 - Upload a PDF up to 100 MB with scanning enabled. The storage quota is 1 GB per uploader.

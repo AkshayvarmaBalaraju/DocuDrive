@@ -1,5 +1,6 @@
 import React, { useState as state, useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import {Play,Pause,RotateCcw,Timer} from "lucide-react";
 import {
   LayoutDashboard,
   FileText,
@@ -18,7 +19,7 @@ import {
   Menu,
   Download,
   Cloud,
-  Users,
+  Users, Pencil, Trash2, ListChecks, ArrowRight, Check,
 } from "lucide-react";
 import "@fontsource/inter/latin-400.css";
 import "@fontsource/inter/latin-600.css";
@@ -90,6 +91,124 @@ function profile(m = {}) {
     </div>
   );
 }
+function progress(tasks) {
+  const count = tasks.filter(t => t.done).length;
+  return {count, percent: tasks.length ? Math.round(count*100/tasks.length) : 0};
+}
+function TaskList({tasks, selected, today, pick, send, busy}) {
+  const [text,setText]=state("");
+  const [editing,setEditing]=state(null);
+  const list=tasks.filter(t=>t.day===selected);
+  const {count,percent}=progress(list);
+  const isToday=selected===today;
+  const copied=new Set(tasks.filter(t=>t.day===today).map(t=>t.source));
+  async function save(e){
+    e.preventDefault();
+    if(!text.trim()||busy)return;
+    if(await send("task",{op:editing?"rename":"add",id:editing||0,title:text.trim(),day:selected})){
+      setEditing(null);setText("");
+    }
+  }
+  return <section className="tasks">
+    <div className="row"><h2>{isToday?"Today's Tasks":"Tasks · "+fmt(selected)}</h2>
+      {!isToday&&<button onClick={()=>pick(today)}>Today</button>}
+    </div>
+    <div className="row task-count"><span>{count} of {list.length} complete</span><b>{percent}%</b></div>
+    <div className="task-track"><div style={{width:percent+"%"}} /></div>
+    <form onSubmit={save} className="task-form">
+      <input id="task-title" aria-label="Task title" placeholder="What do you need to do?" maxLength={160} value={text} onChange={e=>setText(e.target.value)}/>
+      <button className="primary" disabled={busy||!text.trim()}>{editing?<><Check/>Save</>:<><Plus/>Add Task</>}</button>
+      {editing&&<button type="button" aria-label="Cancel editing" onClick={()=>{setEditing(null);setText("")}}><X/></button>}
+    </form>
+    {!list.length&&<p className="py-6">No tasks planned. Add one above to get started.</p>}
+    {list.map(t=><div className="task-item" key={t.id}>
+      <label><input type="checkbox" checked={!!t.done} disabled={busy} onChange={e=>send("task",{op:"toggle",id:t.id,done:e.target.checked})}/><span>{t.title}</span></label>
+      {!t.done&&selected<today&&<button disabled={busy||copied.has(t.id)} onClick={()=>send("task",{op:"carry",id:t.id})}>{copied.has(t.id)?"Copied":<>Today <ArrowRight/></>}</button>}
+      <button aria-label={"Edit "+t.title} disabled={busy} onClick={()=>{setText(t.title);setEditing(t.id);document.getElementById("task-title").focus()}}><Pencil/></button>
+      <button aria-label={"Delete "+t.title} disabled={busy} onClick={()=>{if(confirm("Delete this task?")){send("task",{op:"delete",id:t.id});if(editing===t.id){setText("");setEditing(null)}}}}><Trash2/></button>
+    </div>)}
+    {!!list.length&&count===list.length&&<b className="block mt-4">All tasks complete!</b>}
+  </section>
+}
+function FocusTimer({uid,today}) {
+  const key="docudrive.focus."+uid;
+  const initial={minutes:25,remaining:1500000,end:0,mode:"Focus",total:0,date:today,finished:false};
+  function read(){
+    try{return {...initial,...JSON.parse(localStorage.getItem(key))}}catch{return initial}
+  }
+  const [session,setSession]=state(read);
+  const [clock,setClock]=state(Date.now);
+  const {minutes,remaining,end,mode,finished}=session;
+  const total=session.date===today?session.total:0;
+  function save(changes){
+    const value={...session,...changes};
+    localStorage.setItem(key,JSON.stringify(value));
+    setSession(value);
+    setClock(Date.now());
+  }
+  useEffect(()=>{
+    function sync(e){if(e.key===key){setSession(read());setClock(Date.now())}}
+    window.addEventListener("storage",sync);
+    return ()=>window.removeEventListener("storage",sync);
+  },[key]);
+  useEffect(()=>{
+    if(!end)return;
+    function tick(){
+      const time=Date.now();
+      setClock(time);
+      if(time>=end&&read().end===end){
+        const date=new Date(end).toLocaleDateString("sv-SE",{timeZone:"Asia/Kolkata"});
+        save({end:0,remaining:0,finished:true,...(mode==="Focus"?{date,total:(date===session.date?session.total:0)+minutes}:{})});
+      }
+    }
+    tick();
+    const timer=setInterval(tick,500);
+    return ()=>clearInterval(timer);
+  },[end]);
+  const ms=end?Math.max(0,end-clock):remaining;
+  const sec=Math.ceil(ms/1000);
+  const ready=!end&&(finished||remaining===minutes*60000);
+  const format=n=>String(n).padStart(2,"0");
+  const [draft,setDraft]=state(null);
+  const invalid=draft!==null&&(!/^\d+$/.test(draft)||+draft<10||+draft>180);
+  function choose(m,custom=false){
+    setDraft(null);
+    save({minutes:m,custom,mode:m===5?"Break":"Focus",remaining:m*60000,end:0,finished:false});
+  }
+  function toggle(){
+    if(ready&&draft!==null){
+      if(invalid)return;
+      const duration=Number(draft)*60000;
+      setDraft(null);
+      save({minutes:+draft,custom:true,mode:"Focus",remaining:duration,end:Date.now()+duration,finished:false});
+      return;
+    }
+    if(end){
+      if(end>Date.now())save({remaining:end-Date.now(),end:0});
+    }else save({end:Date.now()+(finished?minutes*60000:remaining),finished:false});
+  }
+  return <section className="card focus-card">
+    <div className="row"><h2><Timer/> Focus timer</h2><b>{total} min today</b></div>
+    <div className="focus-body">
+      <div className="focus-dial" style={{background:"conic-gradient(var(--accent) "+(100*ms/(minutes*60000))+"%,var(--soft) 0)"}}>
+        <div><strong role="timer">{ready&&draft!==null&&!invalid?format(+draft)+":00":format(Math.floor(sec/60))+":"+format(sec%60)}</strong>
+        <small role="status">{ready&&draft!==null?"Focus":finished?mode+" complete":end?mode:ready?mode:"Paused"}</small></div>
+      </div>
+      <div className="focus-options">
+        <div>{[15,25,45].map(m=><button key={m} disabled={!ready} aria-pressed={draft===null&&!session.custom&&minutes===m} onClick={()=>choose(m)}>{m}m</button>)}
+        <button disabled={!ready} aria-pressed={draft!==null||!!session.custom} onClick={()=>setDraft(String(minutes===5?25:minutes))}>Custom</button></div>
+        {ready&&draft!==null&&<div className="duration">
+          <input autoFocus type="number" min="10" max="180" step="1" aria-label="Focus minutes" aria-invalid={invalid} value={draft} onFocus={e=>e.target.select()} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")toggle()}}/>
+          <small>10–180 minutes</small>
+        </div>}
+        <div><button className="primary" disabled={ready&&invalid} onClick={toggle}>{end?<Pause/>:<Play/>}{end?"Pause":!ready?"Resume":mode==="Break"&&draft===null?"Start break":"Start focus"}</button>
+        <button disabled={!ready} aria-pressed={draft===null&&minutes===5} onClick={()=>choose(5)}>5m break</button>
+        <button aria-label="Reset timer" title="Reset timer" onClick={()=>choose(minutes,!!session.custom)}><RotateCcw/></button></div>
+        <small>Completed focus sessions count toward today.</small>
+      </div>
+    </div>
+  </section>
+}
 function App() {
   const [data, set] = state(null),
     [register, reg] = state(false),
@@ -110,6 +229,9 @@ function App() {
     [agenda, show] = state(false),
     [prefs, change] = state({}),
     [, tick] = state(0);
+  const today=day(now());
+  const lastDay=React.useRef(today);
+  useEffect(()=>{if(lastDay.current===selected)pick(today);lastDay.current=today},[today]);
   function nav(i) {
     go(i);
     toggle(false);
@@ -195,6 +317,7 @@ function App() {
         action === "upload" ? "/upload" : "/api/" + action,
         p,
       );
+      if(action==="task"){await load(); return true}
       open("");
       tell("");
       if (action === "logout") {
@@ -214,7 +337,7 @@ function App() {
         else
           tell(
             result.count
-              ? "PDF uploaded � Pending admin verification"
+              ? "PDF uploaded · Pending admin verification"
               : action === "upload" ? "PDF uploaded" : "No new dates found",
           );
       } else if (!["login", "register"].includes(action)) tell("Changes saved");
@@ -359,6 +482,9 @@ function App() {
     start.setMonth(start.getMonth() + n);
     pick(day(start));
   }
+  const tasks=data.tasks||[];
+  const daily=tasks.filter(t=>t.day===today);
+  const stats=progress(daily);
   const calendar = (
     <section className="card grid md:grid-cols-[56%_1fr] gap-6">
       <div>
@@ -561,7 +687,7 @@ function App() {
             <>
               {page === 0 && (
                 <>
-                  <div className="grid sm:grid-cols-3 gap-4">
+                  <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
                     {[
                       [
                         "Total Documents",
@@ -582,15 +708,16 @@ function App() {
                         CalendarDays,
                         2,
                       ],
+                      ["Today's Progress",stats.percent+"%",stats.count+" / "+daily.length+" tasks",ListChecks,5],
                     ].map(([title, n, note, Icon, j]) => (
                       <button
                         className="card stat"
                         key={j}
-                        onClick={() => nav(j)}
+                        onClick={() => {if(j!==5)return nav(j);pick(today);requestAnimationFrame(()=>document.getElementById("task-title")?.focus())}}
                       >
                         <div className="row">
                           {title}
-                          <Icon />
+                          {j===5?<span className="task-ring" style={{background:"conic-gradient(var(--accent) "+stats.percent+"%,var(--line) 0)"}}><Icon/></span>:<Icon />}
                         </div>
                         <div className="row">
                           <h1>{n}</h1>
@@ -598,6 +725,10 @@ function App() {
                         </div>
                       </button>
                     ))}
+                  </div>
+                  <div className="daily-grid">
+                    <FocusTimer key={me.id} uid={me.id} today={today}/>
+                    <div className="card"><TaskList key={me.id+selected} {...{tasks,selected,today,pick,send,busy}}/></div>
                   </div>
                   {calendar}
                   <section className="card">

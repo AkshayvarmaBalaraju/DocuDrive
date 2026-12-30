@@ -27,6 +27,8 @@ with closing(connect()) as db:
     create table if not exists rooms(id integer primary key,name text,admin int,code text unique);
     create table if not exists members(room int,uid int,joined date default current_date,unique(room,uid));
     create table if not exists docs(id integer primary key autoincrement,name text,owner int,room int,size int,file text,digest text,pending text,category text,created integer default(unixepoch()));
+    create table if not exists tasks(id integer primary key autoincrement,owner integer not null,day text not null,title text not null,done integer default 0,source integer,unique(owner,source,day));
+    create index if not exists tasks_owner_day on tasks(owner,day);
     create table if not exists events(id integer primary key autoincrement,title text,stamp text,kind text,owner int,room int,doc int);
     """)
 
@@ -78,7 +80,8 @@ def state(request:Request):
         docs=rows(db,'select id,name,owner,room,size,category,created,(select name from users where id=owner) author,pending from docs'+visible+' order by id desc',u,u)
         admins={0}|{x['id'] for x in rooms if x['admin']==u}
         for d in docs: d['pending']=json.loads(d['pending']) if d['room'] in admins else []
-        return dict(me=me,rooms=rooms,docs=docs,events=rows(db,'select * from events'+visible+' order by stamp',u,u),used=one(db,'select coalesce(sum(size),0) from docs where owner=?',u)[0])
+        tasks=rows(db,'select id,day,title,done,source from tasks where owner=? order by day,id',u)
+        return dict(tasks=tasks,me=me,rooms=rooms,docs=docs,events=rows(db,'select * from events'+visible+' order by stamp',u,u),used=one(db,'select coalesce(sum(size),0) from docs where owner=?',u)[0])
 @app.post('/api/{action}')
 def change(action:str,p:dict,request:Request,response:Response):
     writable(request)
@@ -107,7 +110,27 @@ def change(action:str,p:dict,request:Request,response:Response):
         u=user(db,request)
         i=int(p.get('id',0))
         room=int(p.get('room',0))
-        if action=='logout':
+        if action=='task':
+            op=p.get('op')
+            check(op in ('add','toggle','rename','delete','carry'),'Unknown task action')
+            if op=='add':
+                day=field(p,'day')
+                try: check(datetime.strptime(day,'%Y-%m-%d').date().isoformat()==day,'Invalid day')
+                except ValueError: raise HTTPException(400,'Invalid day')
+                run('insert into tasks(owner,day,title) values(?,?,?)',(u,day,field(p,'title')))
+            else:
+                task=one(db,'select * from tasks where id=? and owner=?',i,u)
+                check(task,'Task unavailable',404)
+                if op=='delete': run('delete from tasks where id=? and owner=?',(i,u))
+                elif op=='rename': run('update tasks set title=? where id=? and owner=?',(field(p,'title'),i,u))
+                elif op=='toggle':
+                    check(type(p.get('done')) is bool,'Invalid status')
+                    run('update tasks set done=? where id=? and owner=?',(p['done'],i,u))
+                else:
+                    today=one(db,"select date('now','+330 minutes')")[0]
+                    check(task['day']<today and not task['done'],'Only unfinished past tasks can be copied')
+                    run('insert or ignore into tasks(owner,day,title,source) values(?,?,?,?)',(u,today,task['title'],i))
+        elif action=='logout':
             run('delete from sessions where token=?',(request.cookies.get('session'),))
             response.delete_cookie('session')
         elif action=='password':
@@ -212,4 +235,5 @@ def rescan(request:Request,p:dict):
         return dict(id=i,count=len(fresh))
 
 app.mount('/',StaticFiles(directory=Path(__file__).parent/'public',html=True))
+
 
